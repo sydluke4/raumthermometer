@@ -1,0 +1,128 @@
+esphome:
+  name: raumthermometer
+  friendly_name: Raumthermometer
+  name_add_mac_suffix: true
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+
+logger:
+api:
+improv_serial:
+captive_portal:
+web_server:
+  port: 80
+
+wifi:
+  ap: {}
+  output_power: 8.5dB   # hilft bei WLAN-Problemen des Super Mini
+
+i2c:
+  sda: GPIO0
+  scl: GPIO1
+  scan: true
+
+spi:
+  clk_pin: GPIO4
+  mosi_pin: GPIO6
+
+number:
+  - platform: template
+    id: offset
+    name: "Temperatur-Korrektur"
+    min_value: -5
+    max_value: 5
+    step: 0.1
+    initial_value: 0
+    optimistic: true
+    restore_value: true
+
+sensor:
+  - platform: aht10
+    variant: AHT20
+    update_interval: 10s
+    temperature:
+      id: temp
+      name: "Temperatur"
+      filters:
+        - lambda: return x + id(offset).state;
+    humidity:
+      id: hum
+      name: "Luftfeuchte"
+  - platform: bmp280_i2c
+    address: 0x77        # falls kein Druck erscheint: 0x76
+    update_interval: 30s
+    pressure:
+      id: pres
+      name: "Luftdruck"
+
+output:
+  - platform: ledc
+    pin: GPIO5
+    id: backlight_pwm
+
+light:
+  - platform: monochromatic
+    output: backlight_pwm
+    name: "Displaybeleuchtung"
+    restore_mode: ALWAYS_ON
+
+font:
+  - file: "gfonts://Roboto"
+    id: gross
+    size: 64
+    glyphs: "0123456789,.-°C "
+  - file: "gfonts://Roboto"
+    id: mittel
+    size: 36
+    glyphs: "0123456789.-% hPa"
+  - file: "gfonts://Roboto"
+    id: klein
+    size: 18
+    glyphs: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzÄÖÜäöü0123456789.:-% "
+
+color:
+  - id: weiss
+    hex: "FFFFFF"
+  - id: orange
+    hex: "FF9900"
+  - id: blau
+    hex: "33AAFF"
+  - id: grau
+    hex: "888888"
+
+display:
+  - platform: mipi_spi
+    model: ST7789V
+    cs_pin: GPIO7
+    dc_pin: GPIO3
+    reset_pin: GPIO10
+    data_rate: 40MHz
+    buffer_size: 25%
+    dimensions:
+      width: 240
+      height: 280
+      offset_width: 0
+      offset_height: 20
+    invert_colors: true
+    color_order: rgb
+    update_interval: 5s
+    lambda: |-
+      it.fill(Color::BLACK);
+      it.print(120, 25, id(klein), id(grau), TextAlign::CENTER, "Raumklima");
+      if (!isnan(id(temp).state))
+        it.printf(120, 85, id(gross), id(orange), TextAlign::CENTER, "%.1f °C", id(temp).state);
+      if (!isnan(id(hum).state))
+        it.printf(120, 160, id(mittel), id(blau), TextAlign::CENTER, "%.0f %%", id(hum).state);
+      if (!isnan(id(pres).state))
+        it.printf(120, 210, id(mittel), id(weiss), TextAlign::CENTER, "%.0f hPa", id(pres).state);
+      auto ips = wifi::global_wifi_component->wifi_sta_ip_addresses();
+      if (wifi::global_wifi_component->is_connected()) {
+        char buf[network::IP_ADDRESS_BUFFER_SIZE];
+        ips[0].str_to(buf);
+        it.print(120, 255, id(klein), id(grau), TextAlign::CENTER, buf);
+      } else {
+        it.print(120, 255, id(klein), id(grau), TextAlign::CENTER, "Kein WLAN");
+      }
